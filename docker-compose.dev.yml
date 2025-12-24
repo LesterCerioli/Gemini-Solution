@@ -1,0 +1,24 @@
+version: '3.8'
+
+services:
+  gemini-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+      - "5678:5678"  
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - .:/app
+      - ./logs:/app/logs
+    command: python -m debugpy --listen 0.0.0.0:5678 --wait-for-client app.py
+    develop:
+      watch:
+        - action: sync
+          path: .
+          target: /app
+        - action: rebuild
+          path: requirements.txt

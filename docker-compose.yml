@@ -1,0 +1,139 @@
+version: '3.8'
+
+services:
+  # Gemini API Server
+  gemini-api:
+    build: .
+    image: gemini-api:latest
+    container_name: gemini-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-your-api-key-here}
+      - PORT=8000
+      - LOG_LEVEL=INFO
+      - MAX_TOKENS=8192
+      - TEMPERATURE=0.7
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    networks:
+      - gemini-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+  # Web Interface for Gemini
+  gemini-web:
+    image: nginx:alpine
+    container_name: gemini-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./web:/usr/share/nginx/html
+      - ./nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - gemini-api
+    networks:
+      - gemini-network
+
+  # Redis for caching (optional)
+  redis:
+    image: redis:7-alpine
+    container_name: gemini-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - gemini-network
+
+  # PostgreSQL for storing conversations (optional)
+  postgres:
+    image: postgres:15-alpine
+    container_name: gemini-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=gemini_db
+      - POSTGRES_USER=gemini_user
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-changeme123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - gemini-network
+
+  # pgAdmin for database management (optional)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: gemini-pgadmin
+    restart: unless-stopped
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=admin@example.com
+      - PGADMIN_DEFAULT_PASSWORD=admin123
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - gemini-network
+
+  # Monitoring with Prometheus and Grafana (optional)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: gemini-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - gemini-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: gemini-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+    networks:
+      - gemini-network
+
+networks:
+  gemini-network:
+    driver: bridge
+    name: gemini-network
+
+volumes:
+  redis-data:
+    driver: local
+  postgres-data:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
